@@ -6,10 +6,41 @@ them on identical workloads.
 
 **Status:** early development. See `docs/CachePilot_Report.md` for the full design.
 
+## Quick start
+
+```python
+from cachepilot import LRUCache
+
+cache = LRUCache(capacity=100)  # capacity is in weight units
+cache.set("user:1", {"name": "Ada"})            # weight defaults to 1
+cache.set("blob:7", b"...", weight=40)          # e.g. weight = size in bytes
+cache.get("user:1")                             # value, or None on a miss
+cache.stats().hit_ratio
+```
+
+## Semantics
+
+- Capacity and weights are positive integers in the same units. Default weight 1 gives a
+  classic entry-count cache.
+- An object heavier than the whole cache is rejected, not admitted.
+- Overwriting a key is a remove plus a fresh insert. If the overwrite is rejected, the old
+  value is dropped too, so stale data is never served.
+- Not thread-safe.
+
+| Policy | Evicts | Cost |
+|---|---|---|
+| `LRUCache` | least recently used | O(1) |
+| `FIFOCache` | oldest inserted (hits ignored) | O(1) |
+| `LFUCache` | least frequently used, ties by recency | O(1), see docstring |
+
 ## Development
 
 ```bash
-uv sync            # create .venv and install dev tools
-uv run pytest      # run tests
-uv run ruff check .  # lint
+uv sync
+uv run pytest
+uv run ruff check .
 ```
+
+## License
+
+MIT
