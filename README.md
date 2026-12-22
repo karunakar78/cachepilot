@@ -33,6 +33,21 @@ cache.stats().hit_ratio
 | `FIFOCache` | oldest inserted (hits ignored) | O(1) |
 | `LFUCache` | least frequently used, ties by recency | O(1), see docstring |
 
+## Benchmarking
+
+```bash
+# generate a synthetic trace (zipf | scan | loop | bursty | shift)
+uv run cachepilot-bench generate --workload zipf --objects 10000 --requests 200000 \
+    --seed 1 --out traces/zipf.csv
+
+# compare policies at several capacities (absolute, or as a fraction of unique bytes)
+uv run cachepilot-bench run --trace traces/zipf.csv --capacity-frac 0.01 0.05 0.1
+```
+
+Traces are CSV with columns `timestamp,key[,size,cost]`. The simulator is read-through:
+on a miss the object is immediately offered to the cache with its size as weight. Reported
+metrics: hit ratio, byte hit ratio, total miss cost, evictions, and per-request latency.
+
 ## Development
 
 ```bash

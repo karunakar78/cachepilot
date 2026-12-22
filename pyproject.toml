@@ -8,6 +8,9 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+cachepilot-bench = "cachepilot.bench.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8",
