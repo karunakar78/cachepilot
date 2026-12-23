@@ -20,3 +20,7 @@ dist/
 results/
 traces/
 *.parquet
+
+# Generated ML datasets and models
+data/
+models/
