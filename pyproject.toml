@@ -10,6 +10,7 @@ dependencies = []
 
 [project.scripts]
 cachepilot-bench = "cachepilot.bench.cli:main"
+cachepilot-ml = "cachepilot.ml.cli:main"
 
 [dependency-groups]
 dev = [
