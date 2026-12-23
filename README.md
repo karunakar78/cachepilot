@@ -48,6 +48,20 @@ Traces are CSV with columns `timestamp,key[,size,cost]`. The simulator is read-t
 on a miss the object is immediately offered to the cache with its size as weight. Reported
 metrics: hit ratio, byte hit ratio, total miss cost, evictions, and per-request latency.
 
+## ML datasets
+
+```bash
+# features + reuse labels; horizon derived from cache capacity (5% of unique bytes here)
+uv run cachepilot-ml dataset --trace traces/zipf.csv --capacity-frac 0.05 \
+    --out data/zipf_5pct.csv
+```
+
+Label: *is this key requested again within H requests?* H is `capacity / mean object size`
+times `--horizon-factor`. Features use only requests before the decision point (plus the
+request's own size and cost). The dataset is split chronologically 60/20/20; rows whose label
+window would cross a split boundary are purged, and rows near the trace end with an unknown
+label are dropped.
+
 ## Development
 
 ```bash
