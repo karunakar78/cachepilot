@@ -8,6 +8,13 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+ml = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scikit-learn>=1.5",
+]
+
 [project.scripts]
 cachepilot-bench = "cachepilot.bench.cli:main"
 cachepilot-ml = "cachepilot.ml.cli:main"
@@ -16,6 +23,9 @@ cachepilot-ml = "cachepilot.ml.cli:main"
 dev = [
     "pytest>=8",
     "ruff>=0.6",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scikit-learn>=1.5",
 ]
 
 [build-system]
