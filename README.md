@@ -62,6 +62,28 @@ request's own size and cost). The dataset is split chronologically 60/20/20; row
 window would cross a split boundary are purged, and rows near the trace end with an unknown
 label are dropped.
 
+## Model experiments
+
+```bash
+# datasets with one shared label horizon so workloads can be mixed (horizon in requests)
+for w in zipf shift bursty; do
+  uv run cachepilot-ml dataset --trace traces/$w.csv --horizon 500 --out data/$w.csv
+done
+
+# one workload: heuristics vs logistic regression / random forest / gradient boosting
+uv run cachepilot-ml compare --dataset data/bursty.csv --out results/compare_bursty.csv
+
+# leave-one-workload-out: how well do models transfer to a workload they never saw?
+uv run cachepilot-ml transfer --datasets data/zipf.csv data/shift.csv data/bursty.csv \
+    --out results/transfer.csv
+```
+
+Models are fit on the train split and compared on validation (AUC, log-loss, Brier score,
+one-row and batch inference latency); the selected model, the cheapest within a small AUC
+tolerance of the best, is evaluated once on test. Recency and frequency heuristics are always
+reported, since a model only matters if it beats them. The logistic model also has a
+dependency-free export that scores a row in about a microsecond.
+
 ## Development
 
 ```bash
