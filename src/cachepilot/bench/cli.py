@@ -8,12 +8,26 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from cachepilot.base import Cache
 from cachepilot.bench.simulator import SimulationResult, simulate
 from cachepilot.bench.trace import read_trace, write_trace
 from cachepilot.bench.workloads import WORKLOAD_NAMES, generate, make_catalog
 from cachepilot.policies import FIFOCache, LFUCache, LRUCache
 
-POLICIES = {"lru": LRUCache, "lfu": LFUCache, "fifo": FIFOCache}
+BASELINE_POLICIES = {"lru": LRUCache, "lfu": LFUCache, "fifo": FIFOCache}
+POLICY_NAMES = (*BASELINE_POLICIES, "adaptive")
+
+
+def make_cache(name: str, capacity: int) -> Cache:
+    """Build a policy by name. ``adaptive`` needs the ML dependencies (``uv sync``)."""
+    if name == "adaptive":
+        try:
+            from cachepilot.policies.adaptive import AdaptiveCache
+
+            return AdaptiveCache(capacity)
+        except ImportError as exc:
+            raise ValueError(str(exc)) from exc
+    return BASELINE_POLICIES[name](capacity)
 
 _ROW = "{:<8}{:>10}{:>8}{:>10}{:>12}{:>9}{:>9}{:>9}"
 
@@ -40,7 +54,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser("run", help="replay a trace against one or more policies")
     run.add_argument("--trace", required=True)
-    run.add_argument("--policies", nargs="+", choices=list(POLICIES), default=list(POLICIES))
+    run.add_argument(
+        "--policies", nargs="+", choices=list(POLICY_NAMES), default=list(BASELINE_POLICIES)
+    )
     run.add_argument(
         "--capacity", nargs="*", type=int, default=[], help="capacities in weight units"
     )
@@ -103,12 +119,21 @@ def _cmd_run(args: argparse.Namespace) -> int:
             unique[req.key] = req.size
         total = sum(unique.values())
         capacities += [max(1, int(total * frac)) for frac in args.capacity_frac]
-    results = [
-        simulate(POLICIES[name](capacity), requests, policy_name=name)
-        for capacity in capacities
-        for name in args.policies
-    ]
+    results: list[SimulationResult] = []
+    notes: list[str] = []
+    for capacity in capacities:
+        for name in args.policies:
+            cache = make_cache(name, capacity)
+            results.append(simulate(cache, requests, policy_name=name))
+            if hasattr(cache, "adaptive_stats"):
+                stats = cache.adaptive_stats()
+                notes.append(
+                    f"adaptive @ capacity {capacity}: {stats['retrains']} retrains, "
+                    f"{stats['train_seconds']:.1f}s training, {stats['fallbacks']} fallbacks to LRU"
+                )
     _print_table(results)
+    for note in notes:
+        print(note)
     if args.out:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
