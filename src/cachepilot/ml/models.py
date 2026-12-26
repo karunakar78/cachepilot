@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import numpy as np
 from sklearn.base import BaseEstimator
@@ -12,6 +10,8 @@ from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassif
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
+
+from cachepilot.ml.scorer import LinearScorer
 
 MODEL_NAMES = ("logreg", "rf", "hgb")
 
@@ -69,27 +69,6 @@ def baseline_scores(name: str, X: np.ndarray, feature_names: Sequence[str]) -> n
         raise ValueError(f"unknown baseline {name!r}; choose from {tuple(BASELINES)}")
     column, sign = BASELINES[name]
     return sign * X[:, list(feature_names).index(column)]
-
-
-@dataclass(frozen=True, slots=True)
-class LinearScorer:
-    """Logistic regression folded into one multiply-add per feature, in plain Python.
-
-    No numpy or scikit-learn at inference time, which is what a cache fast path needs.
-    """
-
-    weights: tuple[float, ...]
-    bias: float
-    log_mask: tuple[bool, ...]
-
-    def predict_proba(self, row: Sequence[float]) -> float:
-        z = self.bias
-        for value, weight, use_log in zip(row, self.weights, self.log_mask, strict=True):
-            z += weight * (math.log1p(value) if use_log else value)
-        if z >= 0:
-            return 1.0 / (1.0 + math.exp(-z))
-        e = math.exp(z)
-        return e / (1.0 + e)
 
 
 def export_logreg(model: Pipeline, feature_names: Sequence[str]) -> LinearScorer:
