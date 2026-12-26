@@ -84,6 +84,27 @@ tolerance of the best, is evaluated once on test. Recency and frequency heuristi
 reported, since a model only matters if it beats them. The logistic model also has a
 dependency-free export that scores a row in about a microsecond.
 
+## Adaptive policy
+
+`AdaptiveCache` is an LRU cache whose admission decision comes from a reuse model that is
+trained online (needs the `ml` extra):
+
+```bash
+uv run cachepilot-bench run --trace traces/shift.csv \
+    --policies lru lfu fifo adaptive --capacity-frac 0.01 0.05 0.1
+```
+
+* **Model**: logistic regression on the same features as the offline datasets, retrained
+  periodically on a sliding window. Labels ("reused within H requests") are delayed, so a
+  request only becomes training data once its label window has passed.
+* **Admission**: when full, a missed object is admitted only if its expected value
+  (p(reuse) x cost / size) is at least that of the entry it would displace.
+* **Safety**: it behaves exactly like LRU until a model exists, and a shadow LRU triggers a
+  fallback to LRU (with exponential backoff) if the model does clearly worse.
+* **Costs and limits**: about 13-24 us per request in Python (baselines ~1 us), so the hot
+  path is a candidate for a C++ port. It does not fix loops larger than the cache, and with
+  variable sizes it trades byte-hit ratio for hit ratio and miss cost.
+
 ## Development
 
 ```bash
