@@ -21,6 +21,7 @@ request's size and cost are only known at ``set`` time and are patched into its 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass, fields
 from itertools import islice
 from typing import Any
 
@@ -36,7 +37,57 @@ def _cost(metadata: Mapping[str, Any] | None) -> float:
     return 1.0 if metadata is None else float(metadata.get("cost", 1.0))
 
 
+@dataclass(frozen=True, slots=True)
+class AdaptiveConfig:
+    """Every tuning knob of :class:`AdaptiveCache`, in one reusable, documented object.
+
+    Learning
+      horizon: a request counts as "reused" if its key returns within this many requests.
+          ``None`` means the cache capacity, which works well when sizes are uniform.
+      window: how many matured training rows the model learns from (sliding window).
+      retrain_every: requests between retrains.
+      min_samples: matured rows needed before the first model is trained; until then the
+          cache behaves exactly like LRU.
+      features: feature windows; ``None`` uses :class:`FeatureConfig` defaults.
+      trainer: ``(rows, labels) -> scorer``; ``None`` trains scikit-learn logistic regression.
+      max_tracked_keys: bound on per-key history kept in memory; ``None`` is unbounded.
+    Decisions
+      admission: reject a missed object that looks less valuable than the entry it displaces.
+      admit_margin: required ratio of new value to victim value (above 1 is stricter).
+      eviction_sample: pick the victim among this many least recently used entries by value;
+          1 is plain LRU eviction.
+    Safeguard
+      guard: run a shadow LRU and fall back to LRU if the adaptive cache is clearly behind.
+      guard_window: requests per comparison window.
+      guard_margin: tolerated shortfall in hit ratio, e.g. 0.02 = two points.
+      guard_cooldown: base number of windows to stay in LRU mode (doubles on repeat failures).
+    """
+
+    horizon: int | None = None
+    window: int = 20_000
+    retrain_every: int = 10_000
+    min_samples: int = 2_000
+    features: FeatureConfig | None = None
+    trainer: Trainer | None = None
+    max_tracked_keys: int | None = None
+    admission: bool = True
+    admit_margin: float = 1.0
+    eviction_sample: int = 1
+    guard: bool = True
+    guard_window: int = 5_000
+    guard_margin: float = 0.02
+    guard_cooldown: int = 2
+
+
 class AdaptiveCache(LRUCache[K, V]):
+    @classmethod
+    def from_config(
+        cls, capacity: int, config: AdaptiveConfig | None = None
+    ) -> AdaptiveCache[K, V]:
+        """Build a cache from an :class:`AdaptiveConfig` (defaults if omitted)."""
+        config = config or AdaptiveConfig()
+        return cls(capacity, **{f.name: getattr(config, f.name) for f in fields(config)})
+
     def __init__(
         self,
         capacity: int,
