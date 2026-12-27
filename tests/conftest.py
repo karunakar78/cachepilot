@@ -8,6 +8,7 @@ _ML_TESTS = [
     "test_ml_compare_cli.py",
     "test_adaptive.py",
     "test_bench_adaptive.py",
+    "test_examples.py",
 ]
 _REQUIRED = ("numpy", "pandas", "sklearn")
 

@@ -105,6 +105,22 @@ uv run cachepilot-bench run --trace traces/shift.csv \
   path is a candidate for a C++ port. It does not fix loops larger than the cache, and with
   variable sizes it trades byte-hit ratio for hit ratio and miss cost.
 
+## Using it in code
+
+```python
+from cachepilot import AdaptiveCache, AdaptiveConfig
+
+cache = AdaptiveCache.from_config(1000, AdaptiveConfig())
+value = cache.get(key)
+if value is None:
+    value = load(key)
+    cache.set(key, value, weight=1, metadata={"cost": 1.0})
+```
+
+`import cachepilot` stays light: `AdaptiveCache` is loaded on first use. See
+[docs/guide.md](docs/guide.md) for configuration, monitoring and limits, and `examples/`
+for runnable scripts.
+
 ## Development
 
 ```bash

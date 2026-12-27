@@ -2,4 +2,7 @@ import cachepilot
 
 
 def test_package_has_version():
-    assert cachepilot.__version__ == "0.1.0"
+    from importlib.metadata import version
+
+    assert cachepilot.__version__ == version("cachepilot")
+    assert len(cachepilot.__version__.split(".")) == 3
