@@ -1,0 +1,127 @@
+# CachePilot guide
+
+CachePilot is a cache library with baseline policies (LRU, LFU, FIFO), a benchmark and
+simulation toolkit, and `AdaptiveCache`, an LRU cache that learns which objects are worth
+keeping.
+
+## Install
+
+```bash
+uv sync                 # development setup, includes the ML dependencies
+uv sync --extra ml      # library use with the adaptive policy
+```
+
+The baseline policies have no dependencies. `AdaptiveCache` needs numpy, pandas and
+scikit-learn only when it trains with the default trainer.
+
+## Quick start
+
+```python
+from cachepilot import AdaptiveCache, AdaptiveConfig
+
+cache = AdaptiveCache.from_config(capacity=1000, config=AdaptiveConfig())
+
+def fetch(key):
+    value = cache.get(key)                 # None on a miss
+    if value is None:
+        value = load_from_backend(key)     # your slow call
+        cache.set(key, value, weight=1, metadata={"cost": 1.0})
+    return value
+```
+
+Always follow the **get, then set on a miss** pattern. The cache learns from every `get`,
+and the size (`weight`) and retrieval cost (`metadata["cost"]`) are only known when you call
+`set`, so it patches them into that request's features. Do not cache `None` as a value.
+
+`weight` is in whatever unit `capacity` uses (objects, bytes, ...). `cost` is whatever it
+costs you to fetch the object on a miss (latency, money). It defaults to 1.
+
+The cache is **not thread-safe**; guard it with a lock if you share it.
+
+## How the adaptive policy works
+
+1. Each request updates per-object history (counts, recency, inter-arrival statistics, how
+   many distinct and new objects the workload shows lately).
+2. A label is "was this object requested again within `horizon` requests?" It is only known
+   `horizon` requests later, so training rows are held back until their label has matured.
+3. Every `retrain_every` requests a logistic regression is fitted on the last `window`
+   matured rows and converted to a plain-Python scorer (about 1 microsecond per prediction).
+4. When the cache is full, a missed object is **admitted** only if its expected value
+   (probability of reuse x cost / size) is at least that of the entry it would displace.
+5. A **shadow LRU** of the same capacity sees the same requests. If the adaptive cache is
+   clearly behind it over a window, the cache falls back to plain LRU for a while and tries
+   the model again later. Repeated failures lengthen the pause (exponential backoff).
+
+Until the first model exists (`min_samples` matured rows), the cache behaves exactly like
+LRU.
+
+## Configuration
+
+All knobs live in `AdaptiveConfig` (see its docstring for details).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `horizon` | capacity | "reused soon" means within this many requests |
+| `window` | 20000 | matured training rows kept for fitting |
+| `retrain_every` | 10000 | requests between retrains |
+| `min_samples` | 2000 | rows needed before the first model |
+| `admission` | True | reject objects less valuable than the entry they displace |
+| `admit_margin` | 1.0 | required value ratio; above 1 is stricter |
+| `eviction_sample` | 1 | 1 = LRU victim; K picks the lowest value among K oldest |
+| `guard` | True | shadow LRU with fallback |
+| `guard_window` | 5000 | requests per comparison |
+| `guard_margin` | 0.02 | tolerated hit-ratio shortfall |
+| `guard_cooldown` | 2 | windows spent in LRU mode after a failure (doubles on repeats) |
+| `max_tracked_keys` | None | bound on per-key history memory |
+| `trainer` | None | custom `(rows, labels) -> scorer`; None = scikit-learn logistic regression |
+
+Tuning notes: smaller caches and shorter-lived popularity favour a smaller `window` and
+`retrain_every`. Admission does almost all of the benefit; `eviction_sample=4` added only
+about 0.1 to 0.9 points in our tests. Set `max_tracked_keys` when the key space is large.
+
+## Monitoring
+
+```python
+cache.stats()           # hits, misses, admissions, rejections, evictions, hit_ratio
+cache.adaptive_stats()  # mode (warmup/model/fallback), retrains, train_seconds,
+                        # training_rows, fallbacks, tracked_keys, requests
+```
+
+Many fallbacks mean the model is not helping for your workload; use plain LRU or LFU.
+
+## Results (synthetic workloads)
+
+Hit ratio %, 200k requests, 10k objects, unit sizes, seed 1, capacity 5% of objects:
+
+| Workload | LRU | LFU | Adaptive |
+|---|---|---|---|
+| zipf | 45.19 | 54.35 | 57.36 |
+| shift | 45.45 | 24.18 | 52.30 |
+| bursty | 52.98 | 43.19 | 56.08 |
+
+Over three more seeds the gain over the best baseline was stable: about +3.0 points on
+zipf, +7.0 on shift and +3.2 on bursty.
+
+## Limitations
+
+- **Overhead**: about 13 to 30 microseconds per request in Python, against about 1 to 2 for
+  LRU. Worth it only when a miss costs much more than that.
+- **Loops larger than the cache**: every label is "not reused within the horizon", so no
+  model can be trained and the cache behaves like LRU.
+- **Variable sizes**: admission optimises hit ratio and total miss cost; byte-hit ratio can
+  be lower than LFU's because small, expensive objects are favoured.
+- **Stable popularity** (plain Zipf): the model roughly matches what a frequency heuristic
+  learns; gains come mostly from shifting or bursty workloads.
+- Synthetic results only so far; real traces are evaluated in a later phase.
+
+## Tools
+
+```bash
+uv run cachepilot-bench run --trace traces/shift.csv \
+    --policies lru lfu fifo adaptive --capacity-frac 0.01 0.05 0.1
+uv run python examples/adaptive_demo.py --workload bursty
+uv run python examples/read_through.py
+```
+
+`cachepilot-bench` generates and replays traces; `cachepilot-ml` builds datasets and runs the
+model comparison experiments.
