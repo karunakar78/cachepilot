@@ -1,0 +1,24 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "cachepilot-native"
+version = "0.7.0"
+description = "C++ hot path for CachePilot's adaptive cache"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.scikit-build]
+wheel.packages = ["python/cachepilot_native"]
+minimum-version = "build-system.requires"
+build-dir = "build/{wheel_tag}"
+
+[tool.uv]
+# Rebuild the editable install when the C++ sources change.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "CMakeLists.txt" },
+    { file = "src/**/*.cpp" },
+    { file = "src/**/*.hpp" },
+]
