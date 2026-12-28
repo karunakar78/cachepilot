@@ -15,11 +15,22 @@ from cachepilot.bench.workloads import WORKLOAD_NAMES, generate, make_catalog
 from cachepilot.policies import FIFOCache, LFUCache, LRUCache
 
 BASELINE_POLICIES = {"lru": LRUCache, "lfu": LFUCache, "fifo": FIFOCache}
-POLICY_NAMES = (*BASELINE_POLICIES, "adaptive")
+POLICY_NAMES = (*BASELINE_POLICIES, "adaptive", "adaptive-native")
 
 
 def make_cache(name: str, capacity: int) -> Cache:
-    """Build a policy by name. ``adaptive`` needs the ML dependencies (``uv sync``)."""
+    """Build a policy by name.
+
+    ``adaptive`` needs the ML dependencies (``uv sync``); ``adaptive-native`` also needs the
+    C++ extension (``uv sync --group native``).
+    """
+    if name == "adaptive-native":
+        try:
+            from cachepilot.policies.adaptive_native import FastAdaptiveCache
+
+            return FastAdaptiveCache(capacity)
+        except ImportError as exc:
+            raise ValueError(str(exc)) from exc
     if name == "adaptive":
         try:
             from cachepilot.policies.adaptive import AdaptiveCache
@@ -128,7 +139,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             if hasattr(cache, "adaptive_stats"):
                 stats = cache.adaptive_stats()
                 notes.append(
-                    f"adaptive @ capacity {capacity}: {stats['retrains']} retrains, "
+                    f"{name} @ capacity {capacity}: {stats['retrains']} retrains, "
                     f"{stats['train_seconds']:.1f}s training, {stats['fallbacks']} fallbacks to LRU"
                 )
     _print_table(results)

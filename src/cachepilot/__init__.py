@@ -18,12 +18,14 @@ from cachepilot.stats import CacheStats
 
 if TYPE_CHECKING:
     from cachepilot.policies.adaptive import AdaptiveCache, AdaptiveConfig
+    from cachepilot.policies.adaptive_native import FastAdaptiveCache
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 _LAZY = {
     "AdaptiveCache": "cachepilot.policies.adaptive",
     "AdaptiveConfig": "cachepilot.policies.adaptive",
+    "FastAdaptiveCache": "cachepilot.policies.adaptive_native",
 }
 
 __all__ = [
@@ -32,6 +34,7 @@ __all__ = [
     "Cache",
     "CacheStats",
     "FIFOCache",
+    "FastAdaptiveCache",
     "LFUCache",
     "LRUCache",
     "__version__",

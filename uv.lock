@@ -15,7 +15,7 @@ resolution-markers = [
 
 [[package]]
 name = "cachepilot"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -37,6 +37,9 @@ dev = [
     { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scikit-learn", version = "1.10.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
+native = [
+    { name = "cachepilot-native" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -54,6 +57,12 @@ dev = [
     { name = "ruff", specifier = ">=0.6" },
     { name = "scikit-learn", specifier = ">=1.5" },
 ]
+native = [{ name = "cachepilot-native", editable = "native" }]
+
+[[package]]
+name = "cachepilot-native"
+version = "0.7.0"
+source = { editable = "native" }
 
 [[package]]
 name = "cloudpickle"
