@@ -1,6 +1,6 @@
 [project]
 name = "cachepilot"
-version = "0.6.0"
+version = "0.7.0"
 description = "Adaptive ML-powered caching engine"
 readme = "README.md"
 license = "MIT"
@@ -20,6 +20,7 @@ cachepilot-bench = "cachepilot.bench.cli:main"
 cachepilot-ml = "cachepilot.ml.cli:main"
 
 [dependency-groups]
+native = ["cachepilot-native"]  # C++ hot path; needs a C++17 compiler
 dev = [
     "pytest>=8",
     "ruff>=0.6",
@@ -44,3 +45,6 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.uv.sources]
+cachepilot-native = { path = "native", editable = true }
