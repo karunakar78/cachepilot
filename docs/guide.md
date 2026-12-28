@@ -104,8 +104,8 @@ zipf, +7.0 on shift and +3.2 on bursty.
 
 ## Limitations
 
-- **Overhead**: about 13 to 30 microseconds per request in Python, against about 1 to 2 for
-  LRU. Worth it only when a miss costs much more than that.
+- **Overhead**: about 11 microseconds per request in pure Python (plus amortised
+  retraining), against under 1 for LRU. The C++ backend below cuts it to about 1.5.
 - **Loops larger than the cache**: every label is "not reused within the horizon", so no
   model can be trained and the cache behaves like LRU.
 - **Variable sizes**: admission optimises hit ratio and total miss cost; byte-hit ratio can
@@ -113,6 +113,37 @@ zipf, +7.0 on shift and +3.2 on bursty.
 - **Stable popularity** (plain Zipf): the model roughly matches what a frequency heuristic
   learns; gains come mostly from shifting or bursty workloads.
 - Synthetic results only so far; real traces are evaluated in a later phase.
+
+## Native (C++) backend
+
+`FastAdaptiveCache` makes the same decisions as `AdaptiveCache`, with feature tracking,
+scoring, delayed-label bookkeeping, admission and the guard written in C++:
+
+```python
+from cachepilot import FastAdaptiveCache, AdaptiveConfig
+
+cache = FastAdaptiveCache.from_config(1000, AdaptiveConfig())   # same arguments as AdaptiveCache
+```
+
+```bash
+uv sync --group native      # builds the extension; needs a C++17 compiler
+```
+
+* **Same behaviour**: tests replay randomised operation sequences and real training runs
+  against both implementations and require identical hits, rejections, evictions and model
+  state. Feature rows are bit-identical.
+* **Differences**: keys must be `str`; a custom `trainer` receives numpy arrays `(rows, labels)`
+  instead of lists. Training itself stays in Python (scikit-learn), and its fitted weights are
+  copied into the C++ scorer.
+* **Speed** (shift workload, 200k requests, fixed model so training is excluded): about 1.5
+  microseconds per request, against about 11 for `AdaptiveCache` and about 0.85 for plain
+  LRU. Retraining adds roughly 3 microseconds per request on average at the default settings,
+  and it is the same for both backends.
+* Pre-trained models can be installed with `cache.set_scorer(weights, bias, log_mask)`.
+* After editing the C++ sources, `uv sync --group native` rebuilds the extension. A plain
+  `uv sync` removes it again; pass the group every time, or add `default-groups` under
+  `[tool.uv]` in `pyproject.toml`.
+* `cachepilot-bench run --policies lru adaptive adaptive-native` benchmarks both.
 
 ## Tools
 

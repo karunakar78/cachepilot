@@ -121,6 +121,12 @@ if value is None:
 [docs/guide.md](docs/guide.md) for configuration, monitoring and limits, and `examples/`
 for runnable scripts.
 
+## Native backend
+
+`FastAdaptiveCache` is a C++ (pybind11) implementation of the adaptive policy with identical
+behaviour and about 7x lower per-request overhead. Build it with `uv sync --group native`
+(needs a C++17 compiler). See [docs/guide.md](docs/guide.md#native-c-backend).
+
 ## Development
 
 ```bash
