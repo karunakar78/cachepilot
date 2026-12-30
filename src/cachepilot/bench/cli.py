@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from cachepilot.base import Cache
+from cachepilot.bench.convert import OPERATIONS, READ_OPERATIONS, convert_twitter
 from cachepilot.bench.simulator import SimulationResult, simulate
 from cachepilot.bench.trace import read_trace, write_trace
 from cachepilot.bench.workloads import WORKLOAD_NAMES, generate, make_catalog
@@ -18,24 +19,25 @@ BASELINE_POLICIES = {"lru": LRUCache, "lfu": LFUCache, "fifo": FIFOCache}
 POLICY_NAMES = (*BASELINE_POLICIES, "adaptive", "adaptive-native")
 
 
-def make_cache(name: str, capacity: int) -> Cache:
+def make_cache(name: str, capacity: int, horizon: int | None = None) -> Cache:
     """Build a policy by name.
 
     ``adaptive`` needs the ML dependencies (``uv sync``); ``adaptive-native`` also needs the
-    C++ extension (``uv sync --group native``).
+    C++ extension (``uv sync --group native``). ``horizon`` (in requests) is how soon an
+    object must return to count as "reused"; it matters when weights are not all 1.
     """
     if name == "adaptive-native":
         try:
             from cachepilot.policies.adaptive_native import FastAdaptiveCache
 
-            return FastAdaptiveCache(capacity)
+            return FastAdaptiveCache(capacity, horizon=horizon)
         except ImportError as exc:
             raise ValueError(str(exc)) from exc
     if name == "adaptive":
         try:
             from cachepilot.policies.adaptive import AdaptiveCache
 
-            return AdaptiveCache(capacity)
+            return AdaptiveCache(capacity, horizon=horizon)
         except ImportError as exc:
             raise ValueError(str(exc)) from exc
     return BASELINE_POLICIES[name](capacity)
@@ -78,7 +80,27 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="capacities as fractions of the total size of all unique objects in the trace",
     )
+    run.add_argument(
+        "--horizon",
+        type=int,
+        help="adaptive policies: reuse horizon in requests "
+        "(default: how many average-sized objects fit in the cache)",
+    )
     run.add_argument("--out", help="also write results to this CSV")
+
+    conv = sub.add_parser(
+        "convert-twitter", help="convert a Twitter cache trace (OSDI '20) into trace CSV"
+    )
+    conv.add_argument("--input", required=True, help="plain-text Twitter trace file")
+    conv.add_argument("--out", required=True, help="output CSV path")
+    conv.add_argument(
+        "--ops",
+        nargs="+",
+        choices=list(OPERATIONS),
+        default=list(READ_OPERATIONS),
+        help="operations that count as requests (default: get gets)",
+    )
+    conv.add_argument("--limit", type=int, help="only read the first N rows of the input")
     return parser
 
 
@@ -98,6 +120,13 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     )
     count = write_trace(args.out, requests)
     print(f"wrote {count} requests to {args.out}")
+    return 0
+
+
+def _cmd_convert_twitter(args: argparse.Namespace) -> int:
+    summary = convert_twitter(args.input, args.out, operations=args.ops, limit=args.limit)
+    print("\n".join(summary.lines()))
+    print(f"wrote {summary.requests_written} requests to {args.out}")
     return 0
 
 
@@ -123,18 +152,19 @@ def _cmd_run(args: argparse.Namespace) -> int:
     requests = list(read_trace(args.trace))  # loaded once: identical input for every run
     if not requests:
         raise ValueError(f"{args.trace}: trace is empty")
+    unique: dict[str, int] = {}
+    for req in requests:
+        unique[req.key] = req.size
+    total = sum(unique.values())
+    mean_size = total / len(unique)
     capacities = list(args.capacity)
-    if args.capacity_frac:
-        unique: dict[str, int] = {}
-        for req in requests:
-            unique[req.key] = req.size
-        total = sum(unique.values())
-        capacities += [max(1, int(total * frac)) for frac in args.capacity_frac]
+    capacities += [max(1, int(total * frac)) for frac in args.capacity_frac]
     results: list[SimulationResult] = []
     notes: list[str] = []
     for capacity in capacities:
         for name in args.policies:
-            cache = make_cache(name, capacity)
+            horizon = args.horizon or max(1, round(capacity / mean_size))
+            cache = make_cache(name, capacity, horizon=horizon)
             results.append(simulate(cache, requests, policy_name=name))
             if hasattr(cache, "adaptive_stats"):
                 stats = cache.adaptive_stats()
@@ -164,6 +194,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "generate":
             return _cmd_generate(args)
+        if args.command == "convert-twitter":
+            return _cmd_convert_twitter(args)
         return _cmd_run(args)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

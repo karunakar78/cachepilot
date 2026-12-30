@@ -75,6 +75,12 @@ All knobs live in `AdaptiveConfig` (see its docstring for details).
 | `max_tracked_keys` | None | bound on per-key history memory |
 | `trainer` | None | custom `(rows, labels) -> scorer`; None = scikit-learn logistic regression |
 
+**Horizon and weights**: `horizon` counts requests, but the default (the capacity) is only
+right when every weight is 1. If weights are bytes, set `horizon` to roughly how many
+average-sized objects fit in the cache (capacity divided by mean object size); with a
+horizon far larger than the cache cycle, labels are mostly positive and the model learns
+little. `cachepilot-bench run` does this automatically; `--horizon N` overrides it.
+
 Tuning notes: smaller caches and shorter-lived popularity favour a smaller `window` and
 `retrain_every`. Admission does almost all of the benefit; `eviction_sample=4` added only
 about 0.1 to 0.9 points in our tests. Set `max_tracked_keys` when the key space is large.

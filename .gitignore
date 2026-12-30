@@ -24,3 +24,5 @@ traces/
 # Generated ML datasets and models
 data/
 models/
+
+traces/real/
