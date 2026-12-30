@@ -11,6 +11,7 @@ from pathlib import Path
 from cachepilot.base import Cache
 from cachepilot.bench.convert import OPERATIONS, READ_OPERATIONS, convert_twitter
 from cachepilot.bench.simulator import SimulationResult, simulate
+from cachepilot.bench.sweep import PARAMETERS, format_table, parse_grid, run_sweep
 from cachepilot.bench.trace import read_trace, write_trace
 from cachepilot.bench.workloads import WORKLOAD_NAMES, generate, make_catalog
 from cachepilot.policies import FIFOCache, LFUCache, LRUCache
@@ -88,6 +89,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--out", help="also write results to this CSV")
 
+    sweep = sub.add_parser(
+        "sweep", help="run many adaptive-policy configurations next to the baselines"
+    )
+    sweep.add_argument("--trace", required=True)
+    sweep.add_argument("--capacity-frac", nargs="+", type=float, required=True)
+    sweep.add_argument(
+        "--grid",
+        nargs="*",
+        default=[],
+        metavar="NAME=V1,V2",
+        help=f"parameters to vary (all combinations run); choices: {', '.join(PARAMETERS)}",
+    )
+    sweep.add_argument("--backend", choices=["auto", "python", "native"], default="auto")
+    sweep.add_argument("--out", help="also write results to this CSV")
+
     conv = sub.add_parser(
         "convert-twitter", help="convert a Twitter cache trace (OSDI '20) into trace CSV"
     )
@@ -127,6 +143,25 @@ def _cmd_convert_twitter(args: argparse.Namespace) -> int:
     summary = convert_twitter(args.input, args.out, operations=args.ops, limit=args.limit)
     print("\n".join(summary.lines()))
     print(f"wrote {summary.requests_written} requests to {args.out}")
+    return 0
+
+
+def _cmd_sweep(args: argparse.Namespace) -> int:
+    requests = list(read_trace(args.trace))
+    if not requests:
+        raise ValueError(f"{args.trace}: trace is empty")
+    rows = run_sweep(
+        requests, args.capacity_frac, parse_grid(args.grid), backend=args.backend
+    )
+    print(format_table(rows))
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(rows[0].as_dict()))
+            writer.writeheader()
+            writer.writerows(r.as_dict() for r in rows)
+        print(f"wrote {len(rows)} rows to {out}")
     return 0
 
 
@@ -196,6 +231,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_generate(args)
         if args.command == "convert-twitter":
             return _cmd_convert_twitter(args)
+        if args.command == "sweep":
+            return _cmd_sweep(args)
         return _cmd_run(args)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
