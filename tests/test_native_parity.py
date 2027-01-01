@@ -214,3 +214,24 @@ def test_from_config_matches_the_python_class():
         if key not in python:
             python.set(key, 1)
     assert native.stats() == python.stats()
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_automatic_margin_selection_matches_the_python_implementation(seed):
+    python, native = build_pair(
+        40, random_scorer(seed), guard=True, guard_window=100, guard_cooldown=1, guard_margin=0.05
+    )
+    assert native.adaptive_stats()["admit_margin"] == python.adaptive_stats()["admit_margin"]
+    rng = random.Random(seed)
+    margins = []
+    for step in range(30_000):
+        key = f"k{min(int(rng.expovariate(0.03)), 199)}"
+        assert python.get(key) == native.get(key)
+        if key not in python:
+            weight, meta = rng.choice((1, 2, 4)), {"cost": rng.choice((1.0, 3.0))}
+            assert python.set(key, step, weight, meta) == native.set(key, step, weight, meta)
+        if step % 100 == 99:
+            margins.append(python.adaptive_stats()["admit_margin"])
+            assert native.adaptive_stats()["admit_margin"] == margins[-1]
+    assert_same_state(python, native)
+    assert set(margins) == {0.25, 0.5, 1.0}  # the selector really moved between margins

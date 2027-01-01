@@ -7,7 +7,7 @@ from cachepilot.bench.simulator import simulate
 from cachepilot.bench.trace import Request
 from cachepilot.ml.features import FeatureConfig
 from cachepilot.ml.scorer import LinearScorer
-from cachepilot.policies.adaptive import AdaptiveCache
+from cachepilot.policies.adaptive import AdaptiveCache, AdaptiveConfig
 
 CONFIG = FeatureConfig(windows=(5, 20, 80), phase_window=25)
 NAMES = CONFIG.feature_names
@@ -191,3 +191,71 @@ def test_adaptive_stats_start_in_warmup():
 def test_invalid_parameters(kwargs):
     with pytest.raises(ValueError):
         make_cache(5, **kwargs)
+
+
+# ---- automatic admission margin ------------------------------------------------------------
+
+
+def test_margin_selection_tries_every_margin_then_prefers_the_best():
+    cache = make_cache(5, guard=True)
+    assert cache._arms == (0.25, 0.5, 1.0) and cache._admit_margin == 0.25
+    cache._select_margin(0.10)  # scored 0.25 -> next untried
+    assert cache._admit_margin == 0.5
+    cache._select_margin(-0.50)
+    assert cache._admit_margin == 1.0
+    for _ in range(3):  # windows 3-5: all tried, so the best (1.0) runs
+        cache._select_margin(0.30)
+        assert cache._admit_margin == 1.0
+    cache._select_margin(0.30)  # window 6: trial of the first other margin
+    assert cache._admit_margin == 0.25
+    cache._select_margin(0.10)
+    assert cache._admit_margin == 1.0
+
+
+def test_margin_selection_settles_on_the_best_margin():
+    cache = make_cache(5, guard=True)
+    lead = {0.25: -0.02, 0.5: 0.0, 1.0: 0.05}
+    used = []
+    for _ in range(100):
+        used.append(cache._admit_margin)
+        cache._select_margin(lead[cache._admit_margin])
+    assert used.count(1.0) >= 75 and 0.25 in used and 0.5 in used  # trials continue
+
+
+def test_margin_selection_follows_a_change_in_what_works():
+    cache = make_cache(5, guard=True)
+    lead = {0.25: 0.05, 0.5: 0.0, 1.0: -0.05}
+    tail = []
+    for window in range(300):
+        if window == 100:  # the workload changes: strict admission now wins
+            lead = {0.25: -0.05, 0.5: 0.0, 1.0: 0.05}
+        if window >= 250:
+            tail.append(cache._admit_margin)
+        cache._select_margin(lead[cache._admit_margin])
+    assert tail.count(1.0) >= 40
+
+
+def test_automatic_margin_runs_and_a_fixed_margin_never_moves():
+    pytest.importorskip("sklearn")
+    trace = zipf_requests(20_000, objects=1500, seed=5, alpha=0.9)
+    options = {"window": 4_000, "retrain_every": 2_000, "min_samples": 800, "guard_window": 300}
+    auto, fixed = AdaptiveCache(80, **options), AdaptiveCache(80, admit_margin=0.7, **options)
+    seen = set()
+    for cache, margins in ((auto, seen), (fixed, set())):
+        for req in trace:
+            if cache.get(req.key) is None:
+                cache.set(req.key, 1)
+            margins.add(cache._admit_margin)
+    assert seen <= {0.25, 0.5, 1.0} and len(seen) > 1
+    assert fixed.adaptive_stats()["admit_margin"] == 0.7 and fixed._arms == ()
+    assert auto.adaptive_stats()["admit_margin"] in (0.25, 0.5, 1.0)
+
+
+def test_automatic_margin_needs_the_guard_and_validates_its_arms():
+    assert make_cache(5, guard=False).adaptive_stats()["admit_margin"] == 1.0
+    assert make_cache(5, admit_arms=(0.4,)).adaptive_stats()["admit_margin"] == 0.4
+    for bad in ((), (0.5, 0), (-1.0, 1.0)):
+        with pytest.raises(ValueError, match="admit_arms"):
+            make_cache(5, admit_arms=bad)
+    assert AdaptiveConfig().admit_margin is None
+    assert AdaptiveCache.from_config(5, AdaptiveConfig(admit_margin=2.0))._admit_margin == 2.0

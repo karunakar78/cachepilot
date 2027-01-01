@@ -28,12 +28,17 @@ struct AdaptiveParams {
   int64_t horizon = 1, window = 20000, retrain_every = 10000, min_samples = 2000;
   bool admission = true;
   double admit_margin = 1.0;
+  std::vector<double> admit_arms;  // two or more: choose the margin among these while running
   int64_t eviction_sample = 1;
   bool guard = true;
   int64_t guard_window = 5000;
   double guard_margin = 0.02;
   int64_t guard_cooldown = 2;
 };
+
+// Automatic admission margin (keep in sync with cachepilot.policies.adaptive).
+constexpr double kArmAlpha = 0.3;
+constexpr int64_t kArmGapEarly = 6, kArmGapLate = 24, kArmEarlyWindows = 60;
 
 template <class V>
 class AdaptiveCore {
@@ -47,6 +52,12 @@ class AdaptiveCore {
         scratch_(n_features_),
         peek_row_(n_features_) {
     if (p_.guard) shadow_.emplace(p_.capacity);
+    margin_ = p_.admit_margin;
+    if (!p_.admit_arms.empty()) {
+      arm_value_.assign(p_.admit_arms.size(), 0.0);
+      arm_seen_.assign(p_.admit_arms.size(), false);
+      margin_ = p_.admit_arms[0];
+    }
   }
 
   // ---- public API ----------------------------------------------------------
@@ -140,11 +151,12 @@ class AdaptiveCore {
     int64_t fallbacks;
     std::size_t tracked_keys;
     int64_t requests;
+    double admit_margin;
   };
   Introspection introspect() const {
     const char* mode = learner_.scorer() == nullptr ? "warmup" : (fallback_ ? "fallback" : "model");
     return {mode,      learner_.retrains(), learner_.train_seconds(), learner_.buffered(),
-            fallbacks_, tracker_.tracked_keys(), tracker_.t()};
+            fallbacks_, tracker_.tracked_keys(), tracker_.t(), margin_};
   }
 
  private:
@@ -185,7 +197,7 @@ class AdaptiveCore {
     std::string victim = pick_victim();
     const double new_value =
         learner_.scorer()->predict_proba(cand_row_) * cand_cost_ / static_cast<double>(weight);
-    const bool ok = new_value >= p_.admit_margin * value(victim);
+    const bool ok = new_value >= margin_ * value(victim);
     planned_ = std::move(victim);
     return ok;
   }
@@ -228,6 +240,9 @@ class AdaptiveCore {
     g_hits_ += hit ? 1 : 0;
     g_shadow_ += shadow_hit ? 1 : 0;
     if (g_n_ < p_.guard_window) return;
+    if (!p_.admit_arms.empty() && !fallback_ && learner_.scorer() != nullptr) {
+      select_margin(static_cast<double>(g_hits_ - g_shadow_) / static_cast<double>(g_n_));
+    }
     if (!fallback_) {
       const double behind =
           static_cast<double>(g_shadow_) - p_.guard_margin * static_cast<double>(g_n_);
@@ -244,6 +259,41 @@ class AdaptiveCore {
       if (--cooldown_ <= 0) fallback_ = false;
     }
     g_n_ = g_hits_ = g_shadow_ = 0;
+  }
+
+  // Score the margin that just ran (hit-ratio lead over the shadow LRU) and pick the next:
+  // every margin once in order, then the best, with a trial of another every few windows.
+  void select_margin(double advantage) {
+    const std::size_t n = arm_value_.size();
+    if (!arm_seen_[arm_]) {
+      arm_value_[arm_] = advantage;
+      arm_seen_[arm_] = true;
+    } else {
+      arm_value_[arm_] = arm_value_[arm_] + kArmAlpha * (advantage - arm_value_[arm_]);
+    }
+    ++arm_windows_;
+    std::size_t next = n;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (!arm_seen_[i]) {
+        next = i;
+        break;
+      }
+    }
+    if (next == n) {
+      std::size_t best = 0;
+      for (std::size_t i = 1; i < n; ++i) {
+        if (arm_value_[i] > arm_value_[best]) best = i;  // first one on ties
+      }
+      const int64_t gap = arm_windows_ < kArmEarlyWindows ? kArmGapEarly : kArmGapLate;
+      if (arm_windows_ % gap == 0) {
+        const std::size_t k = static_cast<std::size_t>(probe_++) % (n - 1);
+        next = k < best ? k : k + 1;  // the k-th arm other than `best`
+      } else {
+        next = best;
+      }
+    }
+    arm_ = next;
+    margin_ = p_.admit_arms[next];
   }
 
   AdaptiveParams p_;
@@ -267,6 +317,13 @@ class AdaptiveCore {
   bool fallback_ = false;
   int64_t cooldown_ = 0, streak_ = 0, fallbacks_ = 0;
   int64_t g_n_ = 0, g_hits_ = 0, g_shadow_ = 0;
+
+  // automatic admission margin
+  double margin_ = 1.0;
+  std::size_t arm_ = 0;
+  std::vector<double> arm_value_;
+  std::vector<bool> arm_seen_;
+  int64_t arm_windows_ = 0, probe_ = 0;
 };
 
 }  // namespace cachepilot

@@ -85,7 +85,7 @@ PYBIND11_MODULE(_core, m) {
       .def(py::init([](int64_t capacity, std::vector<int64_t> windows, int64_t phase_window,
                        int64_t horizon, int64_t window, int64_t retrain_every, int64_t min_samples,
                        py::object trainer, bool admission, double admit_margin,
-                       int64_t eviction_sample, bool guard, int64_t guard_window,
+                       std::vector<double> admit_arms, int64_t eviction_sample, bool guard, int64_t guard_window,
                        double guard_margin, int64_t guard_cooldown, int64_t max_tracked_keys) {
              AdaptiveParams p;
              p.capacity = capacity;
@@ -95,6 +95,7 @@ PYBIND11_MODULE(_core, m) {
              p.min_samples = min_samples;
              p.admission = admission;
              p.admit_margin = admit_margin;
+             p.admit_arms = std::move(admit_arms);
              p.eviction_sample = eviction_sample;
              p.guard = guard;
              p.guard_window = guard_window;
@@ -108,7 +109,7 @@ PYBIND11_MODULE(_core, m) {
            py::arg("capacity"), py::arg("windows"), py::arg("phase_window"), py::arg("horizon"),
            py::arg("window"), py::arg("retrain_every"), py::arg("min_samples"),
            py::arg("trainer"), py::arg("admission"), py::arg("admit_margin"),
-           py::arg("eviction_sample"), py::arg("guard"), py::arg("guard_window"),
+           py::arg("admit_arms"), py::arg("eviction_sample"), py::arg("guard"), py::arg("guard_window"),
            py::arg("guard_margin"), py::arg("guard_cooldown"), py::arg("max_tracked_keys"))
       .def(
           "get",
@@ -165,6 +166,7 @@ PYBIND11_MODULE(_core, m) {
         d["fallbacks"] = s.fallbacks;
         d["tracked_keys"] = s.tracked_keys;
         d["requests"] = s.requests;
+        d["admit_margin"] = s.admit_margin;
         return d;
       });
 }

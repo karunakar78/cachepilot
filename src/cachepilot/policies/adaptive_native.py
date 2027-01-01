@@ -11,12 +11,13 @@ Differences from the pure-Python class: keys must be ``str``, and it needs the o
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from cachepilot.base import Cache, _require_positive_int
 from cachepilot.ml.features import FeatureConfig
 from cachepilot.ml.learner import logreg_trainer
-from cachepilot.policies.adaptive import AdaptiveConfig
+from cachepilot.policies.adaptive import DEFAULT_ADMIT_ARMS, AdaptiveConfig, resolve_admit
 
 try:
     from cachepilot_native import NativeAdaptiveCache as _NativeAdaptiveCache
@@ -39,7 +40,8 @@ class FastAdaptiveCache(_NativeAdaptiveCache):
         min_samples: int = 2_000,
         trainer: Any = None,
         admission: bool = True,
-        admit_margin: float = 1.0,
+        admit_margin: float | None = None,
+        admit_arms: Sequence[float] = DEFAULT_ADMIT_ARMS,
         eviction_sample: int = 1,
         guard: bool = True,
         guard_window: int = 5_000,
@@ -50,10 +52,13 @@ class FastAdaptiveCache(_NativeAdaptiveCache):
         _require_positive_int("capacity", capacity)
         if eviction_sample < 1:
             raise ValueError("eviction_sample must be at least 1")
-        if admit_margin <= 0 or guard_window <= 0 or guard_cooldown < 1:
+        if (admit_margin is not None and admit_margin <= 0) or guard_window <= 0 or (
+            guard_cooldown < 1
+        ):
             raise ValueError("admit_margin, guard_window and guard_cooldown must be positive")
         if max_tracked_keys is not None and max_tracked_keys <= 0:
             raise ValueError("max_keys must be positive")
+        margin, arms = resolve_admit(admit_margin, admit_arms, guard)
         config = features or FeatureConfig()
         horizon = horizon or capacity
         if min(horizon, window, retrain_every, min_samples) <= 0:
@@ -68,7 +73,8 @@ class FastAdaptiveCache(_NativeAdaptiveCache):
             min_samples,
             trainer or logreg_trainer(config.feature_names),
             admission,
-            admit_margin,
+            margin,
+            list(arms),
             eviction_sample,
             guard,
             guard_window,
@@ -85,7 +91,7 @@ class FastAdaptiveCache(_NativeAdaptiveCache):
         config = config or AdaptiveConfig()
         names = (
             "horizon features window retrain_every min_samples trainer max_tracked_keys "
-            "admission admit_margin eviction_sample guard guard_window guard_margin "
+            "admission admit_margin admit_arms eviction_sample guard guard_window guard_margin "
             "guard_cooldown"
         ).split()
         return cls(capacity, **{name: getattr(config, name) for name in names})

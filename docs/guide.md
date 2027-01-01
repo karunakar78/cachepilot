@@ -162,3 +162,13 @@ uv run python examples/read_through.py
 
 `cachepilot-bench` generates and replays traces; `cachepilot-ml` builds datasets and runs the
 model comparison experiments.
+
+## Admission margin
+
+When the cache is full, a missed object is admitted only if its value (reuse probability times
+cost divided by size) is at least `admit_margin` times the value of the entry it would displace.
+Strict margins (1.0) win on stable popularity; looser ones (0.25) win on noisier traffic such as
+the Twitter traces. By default (`admit_margin=None`) the cache chooses while running: the guard's
+windows score 0.25, 0.5 and 1.0 against the shadow LRU, the best one runs most of the time, and
+the others are re-tried now and then (`admit_arms` changes the candidates). Pass a number to fix
+the margin. The automatic choice needs the guard; with `guard=False` the margin is 1.0.
