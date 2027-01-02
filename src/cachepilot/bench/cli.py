@@ -10,6 +10,13 @@ from pathlib import Path
 
 from cachepilot.base import Cache
 from cachepilot.bench.convert import OPERATIONS, READ_OPERATIONS, convert_twitter
+from cachepilot.bench.evaluate import (
+    VARIANTS,
+    format_summary,
+    run_evaluation,
+    split_segments,
+    summarize,
+)
 from cachepilot.bench.simulator import SimulationResult, simulate
 from cachepilot.bench.sweep import PARAMETERS, format_table, parse_grid, run_sweep
 from cachepilot.bench.trace import read_trace, write_trace
@@ -104,6 +111,24 @@ def build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--backend", choices=["auto", "python", "native"], default="auto")
     sweep.add_argument("--out", help="also write results to this CSV")
 
+    ev = sub.add_parser(
+        "evaluate",
+        help="cut traces into segments and report paired differences with 95% intervals",
+    )
+    ev.add_argument("--trace", nargs="+", required=True, help="one or more trace CSVs")
+    ev.add_argument("--capacity-frac", nargs="+", type=float, required=True)
+    ev.add_argument("--segments", type=int, default=5, help="segments per trace (default 5)")
+    ev.add_argument(
+        "--variants",
+        nargs="*",
+        default=["adaptive"],
+        choices=sorted(VARIANTS),
+        help="adaptive-policy variants to include next to LRU, LFU and FIFO",
+    )
+    ev.add_argument("--backend", choices=["auto", "python", "native"], default="auto")
+    ev.add_argument("--out", help="write per-segment samples to this CSV")
+    ev.add_argument("--summary-out", help="write the summary table to this CSV")
+
     conv = sub.add_parser(
         "convert-twitter", help="convert a Twitter cache trace (OSDI '20) into trace CSV"
     )
@@ -162,6 +187,34 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             writer.writeheader()
             writer.writerows(r.as_dict() for r in rows)
         print(f"wrote {len(rows)} rows to {out}")
+    return 0
+
+
+def _write_rows(path: str, rows: Sequence[dict]) -> None:
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"wrote {len(rows)} rows to {out}")
+
+
+def _cmd_evaluate(args: argparse.Namespace) -> int:
+    units = []
+    for path in args.trace:
+        requests = list(read_trace(path))
+        if not requests:
+            raise ValueError(f"{path}: trace is empty")
+        for i, part in enumerate(split_segments(requests, args.segments), start=1):
+            units.append((f"{Path(path).stem}#{i}", part))
+    samples = run_evaluation(units, args.capacity_frac, args.variants, backend=args.backend)
+    summaries = summarize(samples)
+    print(format_summary(summaries))
+    if args.out:
+        _write_rows(args.out, [s.as_dict() for s in samples])
+    if args.summary_out:
+        _write_rows(args.summary_out, [s.as_dict() for s in summaries])
     return 0
 
 
@@ -233,6 +286,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_convert_twitter(args)
         if args.command == "sweep":
             return _cmd_sweep(args)
+        if args.command == "evaluate":
+            return _cmd_evaluate(args)
         return _cmd_run(args)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

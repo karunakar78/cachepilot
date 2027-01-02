@@ -40,8 +40,10 @@ def _cost(metadata: Mapping[str, Any] | None) -> float:
 
 
 # Automatic admission margin: strict admission wins on stable popularity, loose admission on
-# noisier traffic, so the cache measures. Keep these in sync with native/src/adaptive.hpp.
-DEFAULT_ADMIT_ARMS: tuple[float, ...] = (0.25, 0.5, 1.0)
+# noisier traffic, so the cache measures. The default leaves out 1.0: on real traces every
+# trial of it cost more than it gained. Pass admit_arms=(0.25, 0.5, 1.0) to include it.
+# Keep the constants below in sync with native/src/adaptive.hpp.
+DEFAULT_ADMIT_ARMS: tuple[float, ...] = (0.25, 0.5)
 _ARM_ALPHA = 0.3  # weight of the newest window in a margin's running score
 _ARM_GAP_EARLY = 6  # windows between trials of a non-best margin while learning ...
 _ARM_GAP_LATE = 24  # ... and afterwards

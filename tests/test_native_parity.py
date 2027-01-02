@@ -219,7 +219,13 @@ def test_from_config_matches_the_python_class():
 @pytest.mark.parametrize("seed", [1, 2])
 def test_automatic_margin_selection_matches_the_python_implementation(seed):
     python, native = build_pair(
-        40, random_scorer(seed), guard=True, guard_window=100, guard_cooldown=1, guard_margin=0.05
+        40,
+        random_scorer(seed),
+        guard=True,
+        guard_window=100,
+        guard_cooldown=1,
+        guard_margin=0.05,
+        admit_arms=(0.25, 0.5, 1.0),
     )
     assert native.adaptive_stats()["admit_margin"] == python.adaptive_stats()["admit_margin"]
     rng = random.Random(seed)

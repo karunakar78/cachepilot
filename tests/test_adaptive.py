@@ -197,7 +197,7 @@ def test_invalid_parameters(kwargs):
 
 
 def test_margin_selection_tries_every_margin_then_prefers_the_best():
-    cache = make_cache(5, guard=True)
+    cache = make_cache(5, guard=True, admit_arms=(0.25, 0.5, 1.0))
     assert cache._arms == (0.25, 0.5, 1.0) and cache._admit_margin == 0.25
     cache._select_margin(0.10)  # scored 0.25 -> next untried
     assert cache._admit_margin == 0.5
@@ -213,7 +213,7 @@ def test_margin_selection_tries_every_margin_then_prefers_the_best():
 
 
 def test_margin_selection_settles_on_the_best_margin():
-    cache = make_cache(5, guard=True)
+    cache = make_cache(5, guard=True, admit_arms=(0.25, 0.5, 1.0))
     lead = {0.25: -0.02, 0.5: 0.0, 1.0: 0.05}
     used = []
     for _ in range(100):
@@ -223,7 +223,7 @@ def test_margin_selection_settles_on_the_best_margin():
 
 
 def test_margin_selection_follows_a_change_in_what_works():
-    cache = make_cache(5, guard=True)
+    cache = make_cache(5, guard=True, admit_arms=(0.25, 0.5, 1.0))
     lead = {0.25: 0.05, 0.5: 0.0, 1.0: -0.05}
     tail = []
     for window in range(300):
@@ -246,9 +246,9 @@ def test_automatic_margin_runs_and_a_fixed_margin_never_moves():
             if cache.get(req.key) is None:
                 cache.set(req.key, 1)
             margins.add(cache._admit_margin)
-    assert seen <= {0.25, 0.5, 1.0} and len(seen) > 1
+    assert seen == {0.25, 0.5}
     assert fixed.adaptive_stats()["admit_margin"] == 0.7 and fixed._arms == ()
-    assert auto.adaptive_stats()["admit_margin"] in (0.25, 0.5, 1.0)
+    assert auto.adaptive_stats()["admit_margin"] in (0.25, 0.5)
 
 
 def test_automatic_margin_needs_the_guard_and_validates_its_arms():
@@ -258,4 +258,5 @@ def test_automatic_margin_needs_the_guard_and_validates_its_arms():
         with pytest.raises(ValueError, match="admit_arms"):
             make_cache(5, admit_arms=bad)
     assert AdaptiveConfig().admit_margin is None
+    assert AdaptiveConfig().admit_arms == (0.25, 0.5)
     assert AdaptiveCache.from_config(5, AdaptiveConfig(admit_margin=2.0))._admit_margin == 2.0

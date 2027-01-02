@@ -169,6 +169,7 @@ When the cache is full, a missed object is admitted only if its value (reuse pro
 cost divided by size) is at least `admit_margin` times the value of the entry it would displace.
 Strict margins (1.0) win on stable popularity; looser ones (0.25) win on noisier traffic such as
 the Twitter traces. By default (`admit_margin=None`) the cache chooses while running: the guard's
-windows score 0.25, 0.5 and 1.0 against the shadow LRU, the best one runs most of the time, and
-the others are re-tried now and then (`admit_arms` changes the candidates). Pass a number to fix
+windows score 0.25 and 0.5 against the shadow LRU, the best one runs most of the time, and
+the other is re-tried now and then (`admit_arms` changes the candidates; adding 1.0 helps on
+stationary Zipf-like traffic but costs hit ratio on the real traces we tried). Pass a number to fix
 the margin. The automatic choice needs the guard; with `guard=False` the margin is 1.0.
