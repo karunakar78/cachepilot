@@ -69,3 +69,11 @@ def test_cli_sweep_writes_csv(trace, tmp_path, capsys):
     assert configs == ["lru", "lfu", "fifo", "horizon_scale=1.0", "horizon_scale=3.0"]
     assert main(["sweep", "--trace", str(path), "--capacity-frac", "0.1",
                  "--grid", "bogus=1"]) == 2
+
+
+def test_admit_arms_are_written_with_colons():
+    grid = parse_grid(["admit_arms=0.25:0.5,0.25:1"])
+    assert grid == {"admit_arms": [(0.25, 0.5), (0.25, 1.0)]}
+    assert label(expand(grid)[1]) == "admit_arms=0.25:1"
+    with pytest.raises(ValueError):
+        parse_grid(["admit_arms=0.25:x"])

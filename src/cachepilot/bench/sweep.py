@@ -23,6 +23,7 @@ from cachepilot.policies import FIFOCache, LFUCache, LRUCache
 PARAMETERS: dict[str, Any] = {
     "horizon_scale": float,
     "admit_margin": float,
+    "admit_arms": lambda text: tuple(float(x) for x in text.split(":")),  # 0.25:0.5
     "admission": lambda text: bool(int(text)),
     "eviction_sample": int,
     "guard": lambda text: bool(int(text)),
@@ -86,8 +87,16 @@ def expand(grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
     return [dict(zip(names, combo, strict=True)) for combo in itertools.product(*grid.values())]
 
 
+def _show(value: Any) -> str:
+    if isinstance(value, bool):
+        return str(int(value))
+    if isinstance(value, tuple):
+        return ":".join(f"{x:g}" for x in value)
+    return str(value)
+
+
 def label(config: dict[str, Any]) -> str:
-    parts = (f"{k}={int(v) if isinstance(v, bool) else v}" for k, v in config.items())
+    parts = (f"{k}={_show(v)}" for k, v in config.items())
     return " ".join(parts) or "default"
 
 
